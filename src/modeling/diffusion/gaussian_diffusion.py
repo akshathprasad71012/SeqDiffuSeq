@@ -289,11 +289,21 @@ class GaussianDiffusion:
             (1.0 - self.alphas_cumprod_prev) * np.sqrt(alphas) / (1.0 - self.alphas_cumprod)
         )
     
-    def _load_time_schedule(self, path):
+    # def _load_time_schedule(self, path):
 
+    #     alphas_cumprod = np.load(path)
+    #     self.update_time_discretized_parameters(alphas_cumprod)
+    def _load_time_schedule(self, path):
         alphas_cumprod = np.load(path)
+        if len(alphas_cumprod) != self.num_timesteps:
+            if(self.num_timesteps < len(alphas_cumprod)):
+              div = int(len(alphas_cumprod/self.num_timesteps))
+              alphas_cumprod = (alphas_cumprod[::div])[:self.num_timesteps]
+            else:
+              alphas_cumprod = alphas_cumprod[:self.num_timesteps]
+            
         self.update_time_discretized_parameters(alphas_cumprod)
-    
+
     def _loss_history_update(self, ts, losses, loss_masks, training_step): #v5
         """
         ts is a vector of shape B
@@ -1134,6 +1144,170 @@ class GaussianDiffusion:
         
         return mse_logger, nll_logger, kl_logger
 
+    def ddim_sample(
+        self,
+        model,
+        x,
+        t,
+        clip_denoised=True,
+        denoised_fn=None,
+        model_kwargs=None,
+        eta=0.0,
+    ):
+        """
+        Sample x_{t-1} from the model using DDIM.
+
+        Same usage as p_sample().
+        """
+        # Get the model output (prediction of x_0)
+        out = self.p_mean_variance(
+            model,
+            x,
+            t,
+            clip_denoised=clip_denoised,
+            denoised_fn=denoised_fn,
+            model_kwargs=model_kwargs,
+        )
+        
+        # Derived values to compute the DDIM update
+        eps = self._predict_eps_from_xstart(x, t, out["pred_xstart"])
+        
+        alpha_bar = _extract_into_tensor(self.alphas_cumprod, t, x.shape)
+        alpha_bar_prev = _extract_into_tensor(self.alphas_cumprod_prev, t, x.shape)
+        
+        # Sigma depends on eta. If eta=0, this is deterministic DDIM.
+        sigma = (
+            eta
+            * th.sqrt((1 - alpha_bar_prev) / (1 - alpha_bar))
+            * th.sqrt(1 - alpha_bar / alpha_bar_prev)
+        )
+        
+        # DDIM Update Equation
+        mean_pred = (
+            out["pred_xstart"] * th.sqrt(alpha_bar_prev)
+            + th.sqrt(1 - alpha_bar_prev - sigma ** 2) * eps
+        )
+        
+        nonzero_mask = (
+            (t != 0).float().view(-1, *([1] * (len(x.shape) - 1)))
+        )  # no noise when t == 0
+        
+        sample = mean_pred + nonzero_mask * sigma * th.randn_like(x)
+        
+        return {
+            "sample": sample, 
+            "pred_xstart": out["pred_xstart"],
+            "greedy_mean": mean_pred,
+            "out": out
+        }
+
+    def ddim_sample_loop(
+        self,
+        model,
+        shape,
+        noise=None,
+        clip_denoised=True,
+        denoised_fn=None,
+        model_kwargs=None,
+        device=None,
+        progress=False,
+        eta=0.0,
+        top_p=None,
+        tokenizer=None,
+        log_verbose=False,
+        logging_freq: int = 100,
+        num_samples_to_show: int = 1,
+        langevin_fn=None,
+        decoder_inputs = None,
+        generate_by_q=False,
+        generate_by_mix=False,
+        generate_by_mix_prob=0,
+        generate_by_mix_part=0,
+    ):
+        """
+        Generate samples from the model using DDIM.
+
+        Same usage as p_sample_loop().
+        """
+        final = None
+        for sample in self.ddim_sample_loop_progressive(
+            model,
+            shape,
+            noise=noise,
+            clip_denoised=clip_denoised,
+            denoised_fn=denoised_fn,
+            model_kwargs=model_kwargs,
+            device=device,
+            progress=progress,
+            eta=eta,
+        ):
+            final = sample
+        return final["sample"]
+
+    def ddim_sample_loop_progressive(
+        self,
+        model,
+        shape,
+        noise=None,
+        clip_denoised=True,
+        denoised_fn=None,
+        model_kwargs=None,
+        device=None,
+        progress=False,
+        eta=0.0,
+    ):
+        """
+        Use DDIM to sample from the model and yield intermediate samples from
+        each timestep of DDIM.
+
+        Same usage as p_sample_loop_progressive().
+        """
+        if device is None:
+            device = next(model.parameters()).device
+        assert isinstance(shape, (tuple, list))
+        if noise is not None:
+            img = noise
+        else:
+            img = th.randn(*shape, device=device)
+        indices = list(range(self.num_timesteps))[::-1]
+
+        if progress:
+            # Lazy import so that we don't depend on tqdm.
+            from tqdm.auto import tqdm
+
+            indices = tqdm(indices)
+
+        # Initialize encoder outputs if not present (matches p_sample_loop_progressive logic)
+        if "encoder_outputs" not in model_kwargs:
+            t = th.tensor([10] * shape[0], device=device)
+            if 'self_conditions' not in model_kwargs:
+                model_kwargs['self_conditions'] = th.zeros_like(img)
+            with th.no_grad():
+                model_kwargs["encoder_outputs"] = (model.forward_encoder(decoder_inputs_embeds = img, 
+                                                                        timesteps = self._scale_timesteps(t), 
+                                                                        **model_kwargs), )
+            if 'input_ids' in model_kwargs:
+                model_kwargs.pop('input_ids')
+            if 'self_conditions' in model_kwargs:
+                model_kwargs.pop('self_conditions')
+
+        for i in indices:
+            t = th.tensor([i] * shape[0], device=device)
+            with th.no_grad():
+                out = self.ddim_sample(
+                    model,
+                    img,
+                    t,
+                    clip_denoised=clip_denoised,
+                    denoised_fn=denoised_fn,
+                    model_kwargs=model_kwargs,
+                    eta=eta,
+                )
+                yield out
+                img = out["sample"]
+
+
+
 
 def _extract_into_tensor(arr, timesteps, broadcast_shape):
     """
@@ -1149,3 +1323,4 @@ def _extract_into_tensor(arr, timesteps, broadcast_shape):
     while len(res.shape) < len(broadcast_shape):
         res = res[..., None]
     return res.expand(broadcast_shape)
+

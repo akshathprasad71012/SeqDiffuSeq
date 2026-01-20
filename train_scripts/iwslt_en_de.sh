@@ -16,7 +16,7 @@ UPDATE_GRANU=20
 INIT_PRETRAINED_MODEL="False"
 USE_PRETRAINED_EMBEDDINGS="False"
 FREEZE_EMBEDDINGS="False"
-LR_ANNEAL_STEPS=1000000
+LR_ANNEAL_STEPS=100
 DIFFUSION_STEPS=2000
 NOISE_SCHEDULE=sqrt
 BATCH_SIZE=128
@@ -30,7 +30,7 @@ WEIGHT_DECAY=0.0
 SEED=10708
 DROPOUT=0.3
 NUM_HEADS=8
-CONFIG_NAME="facebook/bart-base"
+CONFIG_NAME="/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bart"
 NOTES="iwslt14 training with noise schedule and self condition"
 
 mkdir -p ${CHECKPOINT_PATH}

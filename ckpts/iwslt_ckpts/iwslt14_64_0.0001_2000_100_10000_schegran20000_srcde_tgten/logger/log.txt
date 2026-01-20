@@ -1,0 +1,65 @@
+Logging to ckpts/iwslt_ckpts/iwslt14_64_0.0001_2000_100_10000_schegran20000_srcde_tgten/logger/
+creating data loader
+creating model and diffusion... ckpts/iwslt_ckpts/iwslt14_64_0.0001_2000_100_10000_schegran20000_srcde_tgten
+the parameter count is 48059413
+saving the hyperparameters to ckpts/iwslt_ckpts/iwslt14_64_0.0001_2000_100_10000_schegran20000_srcde_tgten/training_args.json
+training...
+------------------------
+| grad_norm | 0.785    |
+| loss      | 9.28     |
+| loss_q0   | 9.27     |
+| loss_q1   | 9.28     |
+| loss_q2   | 9.27     |
+| loss_q3   | 9.28     |
+| mse       | 0.0877   |
+| mse_q0    | 0.0865   |
+| mse_q1    | 0.0884   |
+| mse_q2    | 0.0877   |
+| mse_q3    | 0.0881   |
+| samples   | 128      |
+| step      | 0        |
+------------------------
+saving model 0...
+saving model 0.9999...
+---------------------------
+| eval_loss    | 9.27     |
+| eval_loss_q0 | 9.27     |
+| eval_loss_q1 | 9.28     |
+| eval_loss_q2 | 9.27     |
+| eval_loss_q3 | 9.27     |
+| eval_mse     | 0.0867   |
+| eval_mse_q0  | 0.0856   |
+| eval_mse_q1  | 0.0879   |
+| eval_mse_q2  | 0.0853   |
+| eval_mse_q3  | 0.0877   |
+| grad_norm    | 0.757    |
+| loss         | 9.27     |
+| loss_q0      | 9.27     |
+| loss_q1      | 9.28     |
+| loss_q2      | 9.27     |
+| loss_q3      | 9.28     |
+| mse          | 0.0872   |
+| mse_q0       | 0.085    |
+| mse_q1       | 0.0879   |
+| mse_q2       | 0.0865   |
+| mse_q3       | 0.0892   |
+| samples      | 256      |
+| step         | 1        |
+---------------------------
+------------------------
+| grad_norm | 0.776    |
+| loss      | 9.28     |
+| loss_q0   | 9.27     |
+| loss_q1   | 9.28     |
+| loss_q2   | 9.27     |
+| loss_q3   | 9.28     |
+| mse       | 0.0868   |
+| mse_q0    | 0.0856   |
+| mse_q1    | 0.0876   |
+| mse_q2    | 0.0862   |
+| mse_q3    | 0.0878   |
+| samples   | 6.53e+03 |
+| step      | 50       |
+------------------------
+saving model 0...
+saving model 0.9999...

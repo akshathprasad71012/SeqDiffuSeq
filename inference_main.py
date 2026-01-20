@@ -29,15 +29,16 @@ def main():
 
     # load configurations.
     args.checkpoint_path = os.path.split(args.model_name_or_path)[0]
+    # use_ddim = args.use_ddim
 
     config_path = os.path.join(args.checkpoint_path, "training_args.json")
     training_args = read_training_args(config_path)
-    training_args["batch_size"] = args.batch_size
+    training_args["batch_size"] = 100
     training_args["diffusion_steps"] = args.diffusion_steps
     training_args['model_name_or_path'] = args.model_name_or_path
     training_args["clamp"] = args.clamp
     training_args['out_dir'] = args.out_dir
-    training_args['num_samples'] = args.num_samples
+    training_args['num_samples'] = 10
     training_args['val_txt_path'] = args.val_txt_path
     training_args['top_p'] = args.top_p
     training_args['sequence_len_src'] = args.sequence_len_src
@@ -46,6 +47,7 @@ def main():
     training_args['generate_by_mix'] = args.generate_by_mix
     training_args['time_schedule_path'] = args.time_schedule_path
     training_args['seed'] = args.seed
+    training_args['use_ddim'] = args.use_ddim
     
     args.__dict__.update(training_args)
     args.sigma_small = True
@@ -97,12 +99,19 @@ def main():
     logger.log(f"Clamping is set to {args.clamp}")
     all_samples = []
     ground_true_samples = []
+    print("===================================> ", args.use_ddim)
+    if args.use_ddim:
+      print("=====  Using DDIM!! =====")
+      sampling_fn = diffusion.ddim_sample_loop
+    else:
+      print("=====  Using DDPM =====")
+      sampling_fn = diffusion.p_sample_loop
     while len(all_samples) * args.batch_size < args.num_samples:
         batch, _ = next(val_dataloader)
         model_kwargs = {key:item.to(dist_util.dev()) for key, item in batch.items() if 'decoder' not in key}
         sample_shape = (args.batch_size, args.sequence_len, model.input_transformers.shared.weight.shape[1])
         print('sample_shape', sample_shape)
-        sample = diffusion.p_sample_loop(
+        sample = sampling_fn(
                 model,
                 sample_shape,
                 clip_denoised=args.clip_denoised,
@@ -121,9 +130,10 @@ def main():
 
         logits = model.get_logits(sample)  # bsz, seqlen, vocab
         cands = th.topk(logits, k=1, dim=-1).indices.squeeze()
-        if args.decoder_attention_mask:
+        # if args.decoder_attention_mask:
+            # cands[model_kwargs['decoder_attention_mask']==0] = 1
+        if getattr(args, 'decoder_attention_mask', False):
             cands[model_kwargs['decoder_attention_mask']==0] = 1
-
         gathered_samples = [th.zeros_like(cands) for _ in range(dist.get_world_size())]
         dist.all_gather(gathered_samples, cands)  # gather not supported with NCCL
         all_samples.extend([sample.cpu().numpy() for sample in gathered_samples])
