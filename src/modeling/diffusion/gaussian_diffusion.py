@@ -1145,61 +1145,106 @@ class GaussianDiffusion:
         return mse_logger, nll_logger, kl_logger
 
     def ddim_sample(
-        self,
+    self,
+    model,
+    x,                      # x_t : current noisy sample at timestep t
+    t,                      # t   : current timestep (shape [B])
+    clip_denoised=True,
+    denoised_fn=None,
+    model_kwargs=None,
+    eta=0.0,                # controls stochasticity (eta=0 → deterministic)
+):
+    """
+    Perform ONE DDIM reverse step: x_t → x_{t-1}
+
+    DDIM uses the same trained model as DDPM but replaces
+    the stochastic reverse step with a (semi-)deterministic update.
+
+    Returns:
+        - sample       : x_{t-1}
+        - pred_xstart  : predicted x_0
+        - greedy_mean  : deterministic mean (used when eta=0)
+    """
+
+    # ---------------------------------------------------------
+    # 1. Run the model to predict x_0 (via p_mean_variance)
+    # ---------------------------------------------------------
+    # Internally:
+    #   - model(x_t, t) is called
+    #   - model predicts either ε or x_0 (depending on config)
+    #   - pred_xstart = predicted clean sample x_0
+    out = self.p_mean_variance(
         model,
         x,
         t,
-        clip_denoised=True,
-        denoised_fn=None,
-        model_kwargs=None,
-        eta=0.0,
-    ):
-        """
-        Sample x_{t-1} from the model using DDIM.
+        clip_denoised=clip_denoised,
+        denoised_fn=denoised_fn,
+        model_kwargs=model_kwargs,
+    )
 
-        Same usage as p_sample().
-        """
-        # Get the model output (prediction of x_0)
-        out = self.p_mean_variance(
-            model,
-            x,
-            t,
-            clip_denoised=clip_denoised,
-            denoised_fn=denoised_fn,
-            model_kwargs=model_kwargs,
-        )
-        
-        # Derived values to compute the DDIM update
-        eps = self._predict_eps_from_xstart(x, t, out["pred_xstart"])
-        
-        alpha_bar = _extract_into_tensor(self.alphas_cumprod, t, x.shape)
-        alpha_bar_prev = _extract_into_tensor(self.alphas_cumprod_prev, t, x.shape)
-        
-        # Sigma depends on eta. If eta=0, this is deterministic DDIM.
-        sigma = (
-            eta
-            * th.sqrt((1 - alpha_bar_prev) / (1 - alpha_bar))
-            * th.sqrt(1 - alpha_bar / alpha_bar_prev)
-        )
-        
-        # DDIM Update Equation
-        mean_pred = (
-            out["pred_xstart"] * th.sqrt(alpha_bar_prev)
-            + th.sqrt(1 - alpha_bar_prev - sigma ** 2) * eps
-        )
-        
-        nonzero_mask = (
-            (t != 0).float().view(-1, *([1] * (len(x.shape) - 1)))
-        )  # no noise when t == 0
-        
-        sample = mean_pred + nonzero_mask * sigma * th.randn_like(x)
-        
-        return {
-            "sample": sample, 
-            "pred_xstart": out["pred_xstart"],
-            "greedy_mean": mean_pred,
-            "out": out
-        }
+    # ---------------------------------------------------------
+    # 2. Reconstruct the noise ε from x_t and predicted x_0
+    # ---------------------------------------------------------
+    # ε = (x_t - sqrt(ᾱ_t) x_0) / sqrt(1 - ᾱ_t)
+    eps = self._predict_eps_from_xstart(
+        x_t=x,
+        t=t,
+        pred_xstart=out["pred_xstart"]
+    )
+
+    # ---------------------------------------------------------
+    # 3. Extract cumulative alphas
+    # ---------------------------------------------------------
+    # ᾱ_t     : cumulative product up to timestep t
+    # ᾱ_{t-1} : cumulative product up to timestep t-1
+    alpha_bar = _extract_into_tensor(
+        self.alphas_cumprod, t, x.shape
+    )
+    alpha_bar_prev = _extract_into_tensor(
+        self.alphas_cumprod_prev, t, x.shape
+    )
+
+    # ---------------------------------------------------------
+    # 4. Compute DDIM noise scale σ_t
+    # ---------------------------------------------------------
+    # If eta = 0 → σ_t = 0 → deterministic DDIM
+    # If eta > 0 → inject controlled noise (DDPM-like behavior)
+    sigma = (
+        eta
+        * th.sqrt((1 - alpha_bar_prev) / (1 - alpha_bar))
+        * th.sqrt(1 - alpha_bar / alpha_bar_prev)
+    )
+
+    # ---------------------------------------------------------
+    # 5. DDIM mean prediction (deterministic part)
+    # ---------------------------------------------------------
+    # x_{t-1} =
+    #   sqrt(ᾱ_{t-1}) x_0
+    # + sqrt(1 - ᾱ_{t-1} - σ_t^2) ε
+    mean_pred = (
+        out["pred_xstart"] * th.sqrt(alpha_bar_prev)
+        + th.sqrt(1 - alpha_bar_prev - sigma ** 2) * eps
+    )
+
+    # ---------------------------------------------------------
+    # 6. Add noise only if t > 0
+    # ---------------------------------------------------------
+    # No noise is added at t = 0
+    nonzero_mask = (
+        (t != 0).float().view(-1, *([1] * (len(x.shape) - 1)))
+    )
+
+    sample = mean_pred + nonzero_mask * sigma * th.randn_like(x)
+
+    # ---------------------------------------------------------
+    # 7. Return results
+    # ---------------------------------------------------------
+    return {
+        "sample": sample,             # x_{t-1}
+        "pred_xstart": out["pred_xstart"],  # predicted x_0
+        "greedy_mean": mean_pred,     # deterministic DDIM path
+        "out": out,                   # full p_mean_variance output
+    }
 
     def ddim_sample_loop(
         self,
