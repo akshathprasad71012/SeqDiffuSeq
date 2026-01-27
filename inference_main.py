@@ -33,7 +33,7 @@ def main():
 
     config_path = os.path.join(args.checkpoint_path, "training_args.json")
     training_args = read_training_args(config_path)
-    training_args["batch_size"] = 100
+    training_args["batch_size"] = 10
     training_args["diffusion_steps"] = args.diffusion_steps
     training_args['model_name_or_path'] = args.model_name_or_path
     training_args["clamp"] = args.clamp

@@ -24,71 +24,46 @@ def create_tokenizer(return_pretokenized, path, tokenizer_type: str = "word-leve
         raise ValueError(f"Invalid tokenizer type: {tokenizer_type}")
 
 def train_bytelevel(
-    path, #list
-    save_path,
-    vocab_size=10000,
-    min_frequency=1,
-    special_tokens=["<s>", "<pad>", "</s>", "<unk>", "<mask>"],
+    path,  
+    save_path,  
+    vocab_size=30522,  
+    min_frequency=1, 
+    special_tokens=["<s>", "<pad>", "</s>", "<unk>", "<mask>", "<S>", "<O>", "<P>"],  
 ):
-
-    tokenizer = ByteLevelBPETokenizer()
-
-    # Customize training
-    tokenizer.train(
-        files=path,
-        vocab_size=vocab_size,
-        min_frequency=min_frequency,
-        special_tokens=special_tokens,
-    )
-
-    tokenizer.save_model(str(pathlib.Path(save_path)))
+    
+    tokenizer = AutoTokenizer.from_pretrained("/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bert")
+    tokenizer.train_new_from_iterator(path, vocab_size=vocab_size, min_frequency=min_frequency)
+    # tokenizer.add_tokens(special_tokens)
+    tokenizer.save_pretrained(save_path)
+    vocab = tokenizer.get_vocab()
+    with open(f"{save_path}/vocab.json", "w") as vocab_file:
+        json.dump(vocab, vocab_file)
+    
+    print(f"Tokenizer saved to {save_path}")
+    print(f"Vocabulary saved to {save_path}/vocab.json")
 
 def read_byte_level(path: str):
-    tokenizer = ByteLevelBPETokenizer(
-        f"{path}/vocab.json",
-        f"{path}/merges.txt",
-    )
-
-    tokenizer._tokenizer.post_processor = BertProcessing(
-        ("</s>", tokenizer.token_to_id("</s>")),
-        ("<s>", tokenizer.token_to_id("<s>")),
-    )
-
-    tokenizer.enable_truncation(max_length=512)
-
-    with open(f"{path}/vocab.json", "r") as fin:
-        vocab = json.load(fin)
-
-    # add length method to tokenizer object
-    tokenizer.vocab_size = len(vocab)
-
-    # add length property to tokenizer object
+    """
+    UPDATED: Uses AutoTokenizer to support BERT.
+    Original version crashed on BERT because it looked for BPE 'merges.txt'.
+    """
+    print(f"Loading tokenizer from {path}...")
+    tokenizer = AutoTokenizer.from_pretrained("/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bert")
+    
+    # Add legacy properties required by inference_main.py if they are missing
+    if not hasattr(tokenizer, 'vocab_size'):
+        tokenizer.vocab_size = tokenizer.vocab_size 
+        
+    # Ensure __len__ property exists for the dataset length checks
     tokenizer.__len__ = property(lambda self: self.vocab_size)
 
-    tokenizer.decoder = decoders.ByteLevel()
-    print(tokenizer.vocab_size)
-
-    print(
-        tokenizer.encode(
-            "Bores can be divided into two classes; those who have their own particular subject, and those who do not need a subject."
-        ).ids
-    )
-
-    print(
-        tokenizer.decode(
-            tokenizer.encode(
-                "Bores can be divided into two classes; those who have their own particular subject, and those who do not need a subject."
-            ).ids,
-            skip_special_tokens=True,
-        )
-    )
-
-    ids = tokenizer.encode(
-        "Bores can be divided into two classes; those who have their own particular subject, and those who do not need a subject."
-    ).ids
-    tensor = torch.tensor(ids)
-    print(tokenizer.decode(tensor.tolist(), skip_special_tokens=True))
     print(f"Vocab size: {tokenizer.vocab_size}")
+    
+    # Test encoding to ensure it works
+    test_text = "Bores can be divided into two classes."
+    encoded = tokenizer.encode(test_text)
+    print(f"Test Encode: {encoded}")
+    print(f"Test Decode: {tokenizer.decode(encoded, skip_special_tokens=True)}")
 
     return tokenizer
 

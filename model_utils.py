@@ -93,7 +93,7 @@ def create_model(
     logits_mode,
     load_ckpt,
     encoder_layers = 6,
-    decoder_layers = 6,
+    decoder_layers = 9,
     model_type = 'encoder_decoder',
 ):
     return TransformerNetModel_encoder_decoder(

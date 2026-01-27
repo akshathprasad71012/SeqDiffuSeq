@@ -297,7 +297,7 @@ class GaussianDiffusion:
         alphas_cumprod = np.load(path)
         if len(alphas_cumprod) != self.num_timesteps:
             if(self.num_timesteps < len(alphas_cumprod)):
-              div = int(len(alphas_cumprod/self.num_timesteps))
+              div = int(len(alphas_cumprod)/self.num_timesteps)
               alphas_cumprod = (alphas_cumprod[::div])[:self.num_timesteps]
             else:
               alphas_cumprod = alphas_cumprod[:self.num_timesteps]
