@@ -75,7 +75,7 @@ def model_and_diffusion_defaults():
     """
     return dict(
         encoder_layers=6,
-        decoder_layers=6,
+        decoder_layers=9,
         sequence_len=64,
         num_channels=16,
         num_heads=4,
@@ -95,7 +95,7 @@ def model_and_diffusion_defaults():
         in_channel=16,
         out_channel=16,
         vocab_size=66,
-        config_name="bert-base-uncased",
+        config_name="/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bart",
         logits_mode=1,
         training_mode="diffusion-lm",
         init_pretrained=False,

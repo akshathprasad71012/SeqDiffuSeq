@@ -45,7 +45,7 @@
   "in_channel": 512,
   "out_channel": 512,
   "vocab_size": 30522,
-  "config_name": "/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bert",
+  "config_name": "/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bart",
   "logits_mode": 1,
   "training_mode": "diffusion-lm",
   "init_pretrained": false,
