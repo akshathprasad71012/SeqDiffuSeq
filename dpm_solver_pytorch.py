@@ -4,7 +4,6 @@
 source code from https://github.com/LuChengTHU/dpm-solver
 '''
 
-import pickle
 import torch
 import torch.nn.functional as F
 import math
@@ -1270,12 +1269,6 @@ class DPM_Solver:
                 # if return_intermediate:
                 intermediates.append(x)
 
-        with open(f"./dpm_save_results/x0_dump_{len(x0_list)}", 'wb') as file_object:
-            pickle.dump(x0_list, file_object)
-
-        # print("List of len: ", len(timesteps))
-        # with open(f"./dpm_save_results/timestep_dump_{len(timesteps)}", 'wb') as file_object:
-        #     pickle.dump(timesteps, file_object)
         if return_intermediate:
             return x, intermediates
         else:

@@ -64,6 +64,7 @@ def main():
     # args = create_argparser().parse_args()
     parser = create_argparser()
     parser.add_argument("--use_dpm", type=str2bool, default=False, help="Use DPM solver")
+    parser.add_argument("--tokenizer_type", type=str, default='byte-level', help="Tokenizer Type")
     args = parser.parse_args()
 
     set_seed(args.seed)
@@ -110,7 +111,7 @@ def main():
     
     tokenizer = create_tokenizer(return_pretokenized=args.use_pretrained_tokenizer,
                                  path=f"data/{args.dataset}/",
-                                 tokenizer_type='byte-level',
+                                 tokenizer_type=args.tokenizer_type,
                                  tokenizer_ckpt=args.pretrained_tokenizer)
     
     model, diffusion = create_model_and_diffusion(

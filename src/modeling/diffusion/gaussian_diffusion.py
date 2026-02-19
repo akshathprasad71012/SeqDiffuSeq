@@ -289,21 +289,11 @@ class GaussianDiffusion:
             (1.0 - self.alphas_cumprod_prev) * np.sqrt(alphas) / (1.0 - self.alphas_cumprod)
         )
     
-    # def _load_time_schedule(self, path):
-
-    #     alphas_cumprod = np.load(path)
-    #     self.update_time_discretized_parameters(alphas_cumprod)
     def _load_time_schedule(self, path):
-        alphas_cumprod = np.load(path)
-        if len(alphas_cumprod) != self.num_timesteps:
-            if(self.num_timesteps < len(alphas_cumprod)):
-              div = int(len(alphas_cumprod)/self.num_timesteps)
-              alphas_cumprod = (alphas_cumprod[::div])[:self.num_timesteps]
-            else:
-              alphas_cumprod = alphas_cumprod[:self.num_timesteps]
-            
-        self.update_time_discretized_parameters(alphas_cumprod)
 
+        alphas_cumprod = np.load(path)
+        self.update_time_discretized_parameters(alphas_cumprod)
+        
     def _loss_history_update(self, ts, losses, loss_masks, training_step): #v5
         """
         ts is a vector of shape B
