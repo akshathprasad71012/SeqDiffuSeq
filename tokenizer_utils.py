@@ -31,7 +31,7 @@ def train_bytelevel(
     special_tokens=["<s>", "<pad>", "</s>", "<unk>", "<mask>", "<S>", "<O>", "<P>"],  
 ):
     
-    tokenizer = AutoTokenizer.from_pretrained("/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bert")
+    tokenizer = AutoTokenizer.from_pretrained("./my_local_bert")
     tokenizer.train_new_from_iterator(path, vocab_size=vocab_size, min_frequency=min_frequency)
     # tokenizer.add_tokens(special_tokens)
     tokenizer.save_pretrained(save_path)
@@ -48,7 +48,7 @@ def read_byte_level(path: str):
     Original version crashed on BERT because it looked for BPE 'merges.txt'.
     """
     print(f"Loading tokenizer from {path}...")
-    tokenizer = AutoTokenizer.from_pretrained("/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bert")
+    tokenizer = AutoTokenizer.from_pretrained("my_local_bert")
     
     # Add legacy properties required by inference_main.py if they are missing
     if not hasattr(tokenizer, 'vocab_size'):
@@ -60,9 +60,10 @@ def read_byte_level(path: str):
     print(f"Vocab size: {tokenizer.vocab_size}")
     
     # Test encoding to ensure it works
-    test_text = "Bores can be divided into two classes."
+    test_text = "(<S> Neolema ovalis| <P> Classification| <O> Species), (<S> Neolema ovalis| <P> Type| <O> Leaf beetle), (<S> Neolema ovalis| <P> Family| <O> Chrysomelidae)"
     encoded = tokenizer.encode(test_text)
     print(f"Test Encode: {encoded}")
+    print(f"Text Encoded len: {len(encoded)}")
     print(f"Test Decode: {tokenizer.decode(encoded, skip_special_tokens=True)}")
 
     return tokenizer

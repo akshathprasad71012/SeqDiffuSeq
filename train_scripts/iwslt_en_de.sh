@@ -7,6 +7,7 @@ NUM_GPUS=1
 LOSS_FUNC="uniform"
 SRC=${2:-'de'}
 TGT=${3:-'en'}
+DATA_PATH=${4}
 LR=0.0001
 SEQ_LEN=64
 WARMUP=10000
@@ -23,14 +24,14 @@ BATCH_SIZE=128
 
 
 CHECKPOINT_PATH="ckpts/${DSET}/iwslt14_${SEQ_LEN}_${LR}_${DIFFUSION_STEPS}_${LR_ANNEAL_STEPS}_${WARMUP}_schegran${SCHEDULE_UPDATE_STRIDE}_src${SRC}_tgt${TGT}"
-TRAIN_TXT_PATH="./data/iwslt14/train"
-VAL_TXT_PATH="./data/iwslt14/valid"
+TRAIN_TXT_PATH="${DATA_PATH}/train"
+VAL_TXT_PATH="${DATA_PATH}/valid"
 IN_CHANNELS=512
 WEIGHT_DECAY=0.0
 SEED=10708
 DROPOUT=0.3
 NUM_HEADS=8
-CONFIG_NAME="/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bart"
+CONFIG_NAME="./my_local_bart"
 NOTES="iwslt14 training with noise schedule and self condition"
 
 mkdir -p ${CHECKPOINT_PATH}

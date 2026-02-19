@@ -1,1 +1,4 @@
+ckpts/*
 *__pycache__*
+data/*
+*_results/*

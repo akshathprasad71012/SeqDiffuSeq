@@ -528,7 +528,7 @@ class GaussianDiffusion:
 
         return decoder_nll
 
-    def p_mean_variance(self, model, x, t, clip_denoised=True, denoised_fn=None, model_kwargs=None):
+    def p_mean_variance(self, model, x, t, clip_denoised=True, denoised_fn=None, model_kwargs=None, output_attentions=False):
         """
         Apply the model to get p(x_{t-1} | x_t), as well as a prediction of
         the initial x, x_0.
@@ -560,7 +560,11 @@ class GaussianDiffusion:
         if 'self_conditions' not in model_kwargs:
             model_kwargs["self_conditions"] = th.zeros_like(x)
             
-        model_output = model(x, self._scale_timesteps(t), **model_kwargs)
+        model_output = model(x, self._scale_timesteps(t), output_attentions=output_attentions, **model_kwargs)
+        if isinstance(model_output, tuple):
+            model_output, attentions = model_output
+        else:
+            attentions = None
 
         model_kwargs["self_conditions"] = model_output
           
@@ -609,6 +613,7 @@ class GaussianDiffusion:
             "variance": model_variance,
             "log_variance": model_log_variance,
             "pred_xstart": pred_xstart,
+            "attentions": attentions,
         }
 
     def _predict_xstart_from_eps(self, x_t, t, eps):
@@ -647,6 +652,7 @@ class GaussianDiffusion:
         denoised_fn=None,
         model_kwargs=None,
         top_p=None,
+        output_attentions=False,
     ):
         """
         Sample x_{t-1} from the model at the given timestep.
@@ -670,6 +676,7 @@ class GaussianDiffusion:
             clip_denoised=clip_denoised,
             denoised_fn=denoised_fn,
             model_kwargs=model_kwargs,
+            output_attentions=output_attentions,
         )
         if top_p is not None and top_p > 0:
             # print('top_p sampling')
@@ -706,6 +713,7 @@ class GaussianDiffusion:
         top_p=None,
         langevin_func=None,
         decoder_inputs = None,
+        output_attentions=False,
     ):
         """
         Generate samples from the model and yield intermediate samples from
@@ -755,7 +763,9 @@ class GaussianDiffusion:
                     denoised_fn=denoised_fn,
                     model_kwargs=model_kwargs,
                     top_p=top_p,
+                    output_attentions=output_attentions,
                 )
+    
                 yield out
                 img = out["sample"]
 
@@ -775,6 +785,7 @@ class GaussianDiffusion:
         decoder_inputs = None,
         generate_by_mix_prob=0,
         generate_by_mix_part=1,
+        output_attentions=False,
     ):
         """
         Generate samples from the model and yield intermediate samples from
@@ -825,7 +836,9 @@ class GaussianDiffusion:
                     denoised_fn=denoised_fn,
                     model_kwargs=model_kwargs,
                     top_p=top_p,
+                    output_attentions=output_attentions,
                 )
+                
                 yield out
                 if np.random.uniform() > 1 - generate_by_mix_prob and t[0] > (1-generate_by_mix_part) * self.num_timesteps:
                     img = self.q_sample(out['pred_xstart'], t-1)
@@ -920,6 +933,7 @@ class GaussianDiffusion:
         generate_by_mix=False,
         generate_by_mix_prob=0,
         generate_by_mix_part=0,
+        output_attentions=False,
     ):
         """
         Generate samples from the model.
@@ -966,6 +980,7 @@ class GaussianDiffusion:
                     decoder_inputs=decoder_inputs,
                     generate_by_mix_part=generate_by_mix_part,
                     generate_by_mix_prob=generate_by_mix_prob,
+                    output_attentions=output_attentions,
                 )
             ):
                 final = sample
@@ -973,6 +988,7 @@ class GaussianDiffusion:
             return final["sample"]
         
         else:
+            attention_and_xt = []
             for i, sample in enumerate(
                 loop_fn(
                     model,
@@ -986,9 +1002,15 @@ class GaussianDiffusion:
                     top_p=top_p,
                     langevin_func=langevin_fn,
                     decoder_inputs=decoder_inputs,
+                    output_attentions=output_attentions
                 )
             ):
                 final = sample
+                if output_attentions:
+                    attention_and_xt.append((sample['out']['attentions'], sample['sample']))
+
+            if output_attentions:
+                return final["sample"], attention_and_xt
 
             return final["sample"]
 
@@ -1153,6 +1175,7 @@ class GaussianDiffusion:
         denoised_fn=None,
         model_kwargs=None,
         eta=0.0,
+        output_attentions=False,
     ):
         """
         Sample x_{t-1} from the model using DDIM.
@@ -1167,6 +1190,7 @@ class GaussianDiffusion:
             clip_denoised=clip_denoised,
             denoised_fn=denoised_fn,
             model_kwargs=model_kwargs,
+            output_attentions=output_attentions,
         )
         
         # Derived values to compute the DDIM update
@@ -1223,6 +1247,7 @@ class GaussianDiffusion:
         generate_by_mix=False,
         generate_by_mix_prob=0,
         generate_by_mix_part=0,
+        output_attentions=False,
     ):
         """
         Generate samples from the model using DDIM.
@@ -1230,6 +1255,7 @@ class GaussianDiffusion:
         Same usage as p_sample_loop().
         """
         final = None
+        attention_and_xt = []
         for sample in self.ddim_sample_loop_progressive(
             model,
             shape,
@@ -1240,9 +1266,15 @@ class GaussianDiffusion:
             device=device,
             progress=progress,
             eta=eta,
+            output_attentions=output_attentions,
         ):
             final = sample
-        return final["sample"]
+
+            if output_attentions:
+                attention_and_xt.append((sample['out']['attentions'], sample['sample']))
+
+        if output_attentions:
+            return final["sample"], attention_and_xt
 
     def ddim_sample_loop_progressive(
         self,
@@ -1255,6 +1287,7 @@ class GaussianDiffusion:
         device=None,
         progress=False,
         eta=0.0,
+        output_attentions=False,
     ):
         """
         Use DDIM to sample from the model and yield intermediate samples from
@@ -1302,7 +1335,9 @@ class GaussianDiffusion:
                     denoised_fn=denoised_fn,
                     model_kwargs=model_kwargs,
                     eta=eta,
+                    output_attentions=output_attentions,
                 )
+                
                 yield out
                 img = out["sample"]
 

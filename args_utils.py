@@ -95,7 +95,7 @@ def model_and_diffusion_defaults():
         in_channel=16,
         out_channel=16,
         vocab_size=66,
-        config_name="/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bart",
+        config_name="./my_local_bart",
         logits_mode=1,
         training_mode="diffusion-lm",
         init_pretrained=False,
@@ -125,6 +125,7 @@ def decoding_defaults():
         classifier_path="",
         time_schedule_path='',
         comment='',
+        save_attentions=False,
     )
 
 

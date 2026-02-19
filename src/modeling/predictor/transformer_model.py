@@ -39,7 +39,7 @@ class TransformerNetModel_encoder_decoder(nn.Module):
         use_checkpoint=False,
         num_heads=1,
         config=None,
-        config_name="/content/drive/MyDrive/SeqDiffSeq/SeqDiffuSeq/my_local_bart",
+        config_name="./my_local_bart",
         vocab_size=None,
         logits_mode=1,
         encoder_layers = 6,
@@ -201,6 +201,7 @@ class TransformerNetModel_encoder_decoder(nn.Module):
                 decoder_attention_mask = None,
                 self_conditions = None,
                 encoder_outputs=None,
+                output_attentions=False,
                 ):
         """
         Apply the model to an input batch.
@@ -225,16 +226,21 @@ class TransformerNetModel_encoder_decoder(nn.Module):
         )
         emb_inputs = self.dropout(self.LayerNorm(decoder_inputs_embeds))
         
-        input_trans_hidden_states = self.input_transformers(
+        outputs = self.input_transformers(
             input_ids = None,
             attention_mask=attention_mask,
             inputs_embeds = self.input_up_proj_enc(self.input_transformers.encoder.embed_tokens(input_ids) * self.embed_scale) if input_ids is not None else None,
             decoder_input_ids=None,
             decoder_inputs_embeds=emb_inputs, 
             decoder_attention_mask=decoder_attention_mask,
-            encoder_outputs=encoder_outputs
-        ).last_hidden_state
+            encoder_outputs=encoder_outputs,
+            output_attentions=output_attentions,
+        )
+        input_trans_hidden_states = outputs.last_hidden_state
         
         h = self.output_down_proj(input_trans_hidden_states)
+
+        if output_attentions:
+            return h, outputs.cross_attentions
 
         return h

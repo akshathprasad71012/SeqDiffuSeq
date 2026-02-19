@@ -1,5 +1,6 @@
 import numpy as np
 import torch as th
+import pickle
 
 from src.modeling.diffusion.gaussian_diffusion import GaussianDiffusion
 
@@ -103,6 +104,16 @@ class SpacedDiffusion(GaussianDiffusion):
         return _WrappedModel_encoder_decoder(
             model, self.timestep_map, self.rescale_timesteps, self.original_num_steps
         )
+    
+    def _load_time_schedule(self, path):
+        alphas_cumprod = np.load(path)
+        if (
+            self.original_num_steps == len(alphas_cumprod)
+            and self.num_timesteps != len(alphas_cumprod)
+        ):
+            print(f"resampling time schedule from {len(alphas_cumprod)} to {self.num_timesteps}")
+            alphas_cumprod = alphas_cumprod[self.timestep_map]
+        self.update_time_discretized_parameters(alphas_cumprod)
 
     def _scale_timesteps(self, t):
         # Scaling is done by the wrapped model.

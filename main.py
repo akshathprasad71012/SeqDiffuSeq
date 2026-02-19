@@ -32,7 +32,6 @@ def main():
                                  path=f"data/{args.dataset}/",
                                  tokenizer_type='byte-level',
                                  tokenizer_ckpt=args.pretrained_tokenizer)
-
     train_dataloader = dataloader_utils.get_dataloader(
         tokenizer=tokenizer,
         args=args,

@@ -2,7 +2,8 @@
 Generate a large batch of image samples from a model and save them as a large
 numpy array. This can be used to produce samples for FID evaluation.
 """
-import os, json
+import os, json, math
+import pickle
 from typing import List
 import numpy as np
 import torch as th
@@ -15,11 +16,55 @@ from model_utils import create_model_and_diffusion
 from args_utils import create_argparser, args_to_dict, model_and_diffusion_defaults
 from tokenizer_utils import create_tokenizer
 import dataloader_utils
-from mpi4py import MPI
+
+def process_attentions(all_attentions, num_decoder_layers):
+    target_layers = [math.ceil(num_decoder_layers / 2)-1, num_decoder_layers - 2, num_decoder_layers-1]
+    
+    processed_steps = []
+    for step_attns in all_attentions:
+        layers_data = {}
+        for l_idx in target_layers:
+            avg_heads = step_attns[l_idx].mean(dim=1).detach().cpu()
+            layers_data[f"layer_{l_idx+1}"] = avg_heads
+        processed_steps.append(layers_data)
+    return processed_steps
+
+def save_attn(all_attentions, xts, decoder_layers, output_dir):
+    all_attentions = all_attentions[::-1]  # !IMPORTANT: FROM T=0 to T=N
+    xts = xts[::-1]                        # !IMPORTANT: FROM T=0 to T=N
+
+    print(len(xts), len(xts[0]), len(xts[0][0]))
+
+    T = len(all_attentions)
+    indices = np.linspace(0, T - 1, min(10, T), dtype=int)
+    filtered_attentions = [all_attentions[i] for i in indices]
+    
+    # Process (average heads, select layers)
+    processed_attns = process_attentions(filtered_attentions, decoder_layers)
+
+    filtered_for_json = {}
+    for i in range(len(indices)):
+        timestep = int(indices[i])
+        if(timestep != 0):
+            filtered_for_json[timestep] = {'attentions': {f"layer_{decoder_layers}": processed_attns[i][f"layer_{decoder_layers}"]}, 'xts': xts}
+        else:
+            filtered_for_json[timestep] = {'attentions': processed_attns[i], 'xts': xts}
+
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+
+    attn_save_path = os.path.join(output_dir, f"attentions_steps_{T}.bin")
+    with open(attn_save_path, "wb") as f:
+        pickle.dump(filtered_for_json, f)
+    print(f"Saved attentions to {attn_save_path}")
+
 
 def main():
 
-    args = create_argparser().parse_args()
+    # args = create_argparser().parse_args()
+    parser = create_argparser()
+    parser.add_argument("--use_dpm", type=str2bool, default=False, help="Use DPM solver")
+    args = parser.parse_args()
 
     set_seed(args.seed)
     th.manual_seed(args.seed)
@@ -34,7 +79,7 @@ def main():
     config_path = os.path.join(args.checkpoint_path, "training_args.json")
     training_args = read_training_args(config_path)
     training_args["batch_size"] = 10
-    training_args["diffusion_steps"] = args.diffusion_steps
+    # training_args["diffusion_steps"] = args.diffusion_steps
     training_args['model_name_or_path'] = args.model_name_or_path
     training_args["clamp"] = args.clamp
     training_args['out_dir'] = args.out_dir
@@ -48,6 +93,11 @@ def main():
     training_args['time_schedule_path'] = args.time_schedule_path
     training_args['seed'] = args.seed
     training_args['use_ddim'] = args.use_ddim
+    inference_steps = args.diffusion_steps
+    if inference_steps < 2000:
+        training_args['timestep_respacing'] = str(inference_steps)
+    else:
+        training_args['timestep_respacing'] = ""
     
     args.__dict__.update(training_args)
     args.sigma_small = True
@@ -99,34 +149,117 @@ def main():
     logger.log(f"Clamping is set to {args.clamp}")
     all_samples = []
     ground_true_samples = []
-    print("===================================> ", args.use_ddim)
-    if args.use_ddim:
+    if args.use_dpm:
+        print("=========== Using DPM!! ===========")
+        output_dir = "./dpm_solver"
+    elif args.use_ddim:
       print("=====  Using DDIM!! =====")
       sampling_fn = diffusion.ddim_sample_loop
+      output_dir = "./ddim_solver"
     else:
       print("=====  Using DDPM =====")
+      output_dir = "./ddpm_solver"
       sampling_fn = diffusion.p_sample_loop
     while len(all_samples) * args.batch_size < args.num_samples:
         batch, _ = next(val_dataloader)
         model_kwargs = {key:item.to(dist_util.dev()) for key, item in batch.items() if 'decoder' not in key}
         sample_shape = (args.batch_size, args.sequence_len, model.input_transformers.shared.weight.shape[1])
         print('sample_shape', sample_shape)
-        sample = sampling_fn(
-                model,
-                sample_shape,
-                clip_denoised=args.clip_denoised,
-                denoised_fn=None,
+        if args.use_dpm:
+            print("Using dpm")
+            from dpm_solver_pytorch import NoiseScheduleVP, model_wrapper, DPM_Solver
+
+            alphas_cumprod = np.load(args.time_schedule_path)
+            alphas_cumprod = th.from_numpy(alphas_cumprod)
+            noise_schedule = NoiseScheduleVP(schedule='discrete', alphas_cumprod=alphas_cumprod)
+            all_attentions = []
+            xts = []
+
+          
+
+            # model_kwargs = {}
+            def model_runner(x, t, **model_kwargs):
+                img = x
+                if "encoder_outputs" not in model_kwargs:
+                    if 'self_conditions' not in model_kwargs:
+                        model_kwargs['self_conditions'] = th.zeros_like(img)
+                    with th.no_grad():
+                        model_kwargs["encoder_outputs"] = (model.forward_encoder(decoder_inputs_embeds = img, 
+                                                                                timesteps = t, 
+                                                                                **model_kwargs), )
+                    model_kwargs.pop('input_ids')
+                    if 'self_conditions' in model_kwargs:
+                        model_kwargs.pop('self_conditions')
+                if 'self_conditions' not in model_kwargs:
+                    model_kwargs['self_conditions'] = th.zeros_like(img)
+                model_output = model(decoder_inputs_embeds=x, timesteps=t,output_attentions=args.save_attentions, **model_kwargs)
+                if isinstance(model_output, tuple):
+                    model_output, attentions = model_output
+                else:
+                    attentions = None
+
+                all_attentions.append(attentions)
+                model_kwargs["self_conditions"] = model_output
+                return model_output
+
+            model_fn = model_wrapper(
+                model_runner,
+                noise_schedule,
+                model_type="x_start",
                 model_kwargs=model_kwargs,
-                top_p=args.top_p,
-                progress=True,
-                tokenizer=tokenizer,
-                log_verbose=True,
-                decoder_inputs=batch['decoder_input_ids'],
-                generate_by_q=args.generate_by_q,
-                generate_by_mix=args.generate_by_mix,
-                generate_by_mix_prob=args.generate_by_mix_prob,
-                generate_by_mix_part=args.generate_by_mix_part,
+                guidance_type="uncond",
             )
+
+            dpm_solver = DPM_Solver(model_fn, noise_schedule, algorithm_type="dpmsolver++")
+            x_noised = th.randn(*sample_shape, device="cuda")
+            sample_out = dpm_solver.sample(
+                x_noised,
+                steps=inference_steps,
+                order=2,
+                skip_type="time_uniform",
+                method="multistep",
+                return_intermediate=args.save_attentions,
+            )
+            if isinstance(sample_out, tuple):
+                sample, xts = sample_out
+            else:
+                sample = sample_out
+                xts = []
+
+            
+
+            save_attn(all_attentions, xts, args.decoder_layers, output_dir)
+        else:
+            sample_out = sampling_fn(
+                    model,
+                    sample_shape,
+                    clip_denoised=args.clip_denoised,
+                    denoised_fn=None,
+                    model_kwargs=model_kwargs,
+                    top_p=args.top_p,
+                    progress=True,
+                    tokenizer=tokenizer,
+                    log_verbose=True,
+                    decoder_inputs=batch['decoder_input_ids'],
+                    generate_by_q=args.generate_by_q,
+                    generate_by_mix=args.generate_by_mix,
+                    generate_by_mix_prob=args.generate_by_mix_prob,
+                    generate_by_mix_part=args.generate_by_mix_part,
+                    output_attentions=args.save_attentions,
+                )
+
+            if args.save_attentions:
+                sample, attention_and_xt = sample_out
+                all_attentions=[]
+                xts = []
+                for entry in attention_and_xt:
+                    attn, xt = entry
+                    all_attentions.append(attn)
+                    xts.append(xt)
+                save_attn(all_attentions, xts, args.decoder_layers, output_dir)
+                
+            else:
+                sample = sample_out
 
         logits = model.get_logits(sample)  # bsz, seqlen, vocab
         cands = th.topk(logits, k=1, dim=-1).indices.squeeze()
@@ -186,6 +319,15 @@ def read_training_args(config_path):
 def write_outputs(args: dict, sentences: List[str], gt_sentences: List[str], raw_sentences, raw_gt_sentences) -> None:
 
     model_dir = os.path.split(args.model_name_or_path)[0]
+    output_path = model_dir
+    if(args.use_dpm):
+        output_path = "./dpm_save_results"
+    elif(args.use_ddim):
+        output_path = "./ddim_save_results"
+    else:
+        output_path = "./ddpm_save_results"
+    if not os.path.exists(output_path):
+        os.makedirs(output_path)
     model_base_name = os.path.split(args.model_name_or_path)[1]
     if args.generate_by_q:
         comments = f'predict_by_qsample_{args.seed}'
@@ -195,7 +337,7 @@ def write_outputs(args: dict, sentences: List[str], gt_sentences: List[str], raw
         comments = f'normal_{args.seed}'
     num_samples = len(sentences)
     output_file_basepath = os.path.join(
-        model_dir,
+        output_path,
         f"{model_base_name}.samples_{num_samples}.steps-{args.diffusion_steps}.clamp-{args.clamp}-{comments}",
     ) + ".txt"
     with open(output_file_basepath, "w") as text_fout:
@@ -205,7 +347,7 @@ def write_outputs(args: dict, sentences: List[str], gt_sentences: List[str], raw
         print(f"written the decoded output to {output_file_basepath}")
 
     output_file_basepath = os.path.join(
-        model_dir,
+        output_path,
         f"{model_base_name}.samples_{num_samples}.steps-{args.diffusion_steps}.clamp-{args.clamp}.raw-output-ids-{comments}",
     ) + ".txt"
     with open(output_file_basepath, "w") as text_fout:
