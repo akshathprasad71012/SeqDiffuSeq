@@ -16,7 +16,7 @@ from args_utils import create_argparser, args_to_dict, model_and_diffusion_defau
 from model_utils import create_model_and_diffusion
 from tokenizer_utils import create_tokenizer
 
-def plot_and_save_heatmap(attn_matrix, words, save_path, title):
+def plot_and_save_heatmap(attn_matrix, words, encoder_words, save_path, title):
     """
     Plots a single attention heatmap using only Matplotlib and saves it.
     """
@@ -31,6 +31,7 @@ def plot_and_save_heatmap(attn_matrix, words, save_path, title):
         attn_matrix = attn_matrix.detach().cpu().numpy()
 
     # Create the heatmap using imshow
+    print(attn_matrix.shape)
     cax = ax.imshow(attn_matrix, cmap="viridis", aspect="auto")
     
     # Add the colorbar
@@ -38,11 +39,11 @@ def plot_and_save_heatmap(attn_matrix, words, save_path, title):
     cbar.set_label('Attention Weight')
     
     # Configure the axes ticks
-    ax.set_xticks(np.arange(len(words)))
+    ax.set_xticks(np.arange(len(encoder_words)))
     ax.set_yticks(np.arange(len(words)))
     
     # Attach the words as labels
-    ax.set_xticklabels(words, rotation=45, ha='right', fontsize=9)
+    ax.set_xticklabels(encoder_words, rotation=90, ha='right', fontsize=5)
     ax.set_yticklabels(words, rotation=0, fontsize=9)
     
     # Add titles and labels
@@ -164,14 +165,21 @@ def main():
         # xts is stored as the full array inside each payload, 
         # so we extract the specific x_t using our loop index `i`.
         all_xts = payload.get("xts", [])
+        all_encoder = payload.get("encoder", [])
         if not all_xts or i >= len(all_xts):
             logger.log(f"Warning: No valid x_t found for timestep {timestep}. Skipping.")
             continue
             
         x_t = all_xts[i].to(dist_util.dev())
+        encoder = all_encoder[i]
         
         # Get words for the axes mapping using your denoised_fn logic
+        print(len(x_t), x_t[0].shape)
         words = get_words_from_xt(x_t, model, tokenizer)
+
+        encoder_words = tokenizer.convert_ids_to_tokens(encoder[0])
+        # Clean up special characters from tokens (e.g., HuggingFace 'Ġ')
+        encoder_words = [w.replace('Ġ', '').replace(' ', '') for w in encoder_words]
 
         # Plot each layer saved for this timestep
         for layer_name, attn_matrix in attentions.items():
@@ -179,7 +187,7 @@ def main():
             filename = f"ts_{int(timestep):03d}_{layer_name}.png"
             save_path = os.path.join(target_dir, filename)
             
-            plot_and_save_heatmap(attn_matrix, words, save_path, title)
+            plot_and_save_heatmap(attn_matrix, words, encoder_words, save_path, title)
 
     logger.log("Heatmap generation complete.")
 

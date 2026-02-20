@@ -943,6 +943,7 @@ class GaussianDiffusion:
         :return: a non-differentiable batch of samples.
         """
         final = None
+        encoder_outputs = model_kwargs['input_ids']
 
         if generate_by_q:
             loop_fn = self.p_sample_loop_progressive_by_q_sample
@@ -978,7 +979,7 @@ class GaussianDiffusion:
             return final["sample"]
         
         else:
-            attention_and_xt = []
+            attention_xt_encoder = []
             for i, sample in enumerate(
                 loop_fn(
                     model,
@@ -996,11 +997,12 @@ class GaussianDiffusion:
                 )
             ):
                 final = sample
+                
                 if output_attentions:
-                    attention_and_xt.append((sample['out']['attentions'], sample['sample']))
+                    attention_xt_encoder.append((sample['out']['attentions'], sample['sample'], encoder_outputs))
 
             if output_attentions:
-                return final["sample"], attention_and_xt
+                return final["sample"], attention_xt_encoder
 
             return final["sample"]
 
@@ -1245,7 +1247,8 @@ class GaussianDiffusion:
         Same usage as p_sample_loop().
         """
         final = None
-        attention_and_xt = []
+        encoder_outputs = model_kwargs['input_ids']
+        attention_xt_encoder = []
         for sample in self.ddim_sample_loop_progressive(
             model,
             shape,
@@ -1259,12 +1262,11 @@ class GaussianDiffusion:
             output_attentions=output_attentions,
         ):
             final = sample
-
             if output_attentions:
-                attention_and_xt.append((sample['out']['attentions'], sample['sample']))
+                attention_xt_encoder.append((sample['out']['attentions'], sample['sample'], encoder_outputs))
 
         if output_attentions:
-            return final["sample"], attention_and_xt
+            return final["sample"], attention_xt_encoder
 
     def ddim_sample_loop_progressive(
         self,

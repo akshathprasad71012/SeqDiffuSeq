@@ -29,7 +29,7 @@ def process_attentions(all_attentions, num_decoder_layers):
         processed_steps.append(layers_data)
     return processed_steps
 
-def save_attn(all_attentions, xts, decoder_layers, output_dir):
+def save_attn(all_attentions, xts, encoder, decoder_layers, output_dir):
     all_attentions = all_attentions[::-1]  # !IMPORTANT: FROM T=0 to T=N
     xts = xts[::-1]                        # !IMPORTANT: FROM T=0 to T=N
 
@@ -46,9 +46,9 @@ def save_attn(all_attentions, xts, decoder_layers, output_dir):
     for i in range(len(indices)):
         timestep = int(indices[i])
         if(timestep != 0):
-            filtered_for_json[timestep] = {'attentions': {f"layer_{decoder_layers}": processed_attns[i][f"layer_{decoder_layers}"]}, 'xts': xts}
+            filtered_for_json[timestep] = {'attentions': {f"layer_{decoder_layers}": processed_attns[i][f"layer_{decoder_layers}"]}, 'xts': xts, 'encoder': encoder}
         else:
-            filtered_for_json[timestep] = {'attentions': processed_attns[i], 'xts': xts}
+            filtered_for_json[timestep] = {'attentions': processed_attns[i], 'xts': xts, 'encoder': encoder}
 
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
@@ -175,6 +175,8 @@ def main():
             noise_schedule = NoiseScheduleVP(schedule='discrete', alphas_cumprod=alphas_cumprod)
             all_attentions = []
             xts = []
+            encoder_ids = [model_kwargs['input_ids'] for i in range(inference_steps)]
+            print(len(encoder_ids))
 
           
 
@@ -229,7 +231,7 @@ def main():
 
             
 
-            save_attn(all_attentions, xts, args.decoder_layers, output_dir)
+            save_attn(all_attentions, xts,encoder_ids, args.decoder_layers, output_dir)
         else:
             sample_out = sampling_fn(
                     model,
@@ -253,11 +255,13 @@ def main():
                 sample, attention_and_xt = sample_out
                 all_attentions=[]
                 xts = []
+                encoder = []
                 for entry in attention_and_xt:
-                    attn, xt = entry
+                    attn, xt, enc = entry
                     all_attentions.append(attn)
                     xts.append(xt)
-                save_attn(all_attentions, xts, args.decoder_layers, output_dir)
+                    encoder.append(enc)
+                save_attn(all_attentions, xts, encoder, args.decoder_layers, output_dir)
                 
             else:
                 sample = sample_out
