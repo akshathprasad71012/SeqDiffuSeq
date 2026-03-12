@@ -51,6 +51,7 @@ class Trainer:
         eval_data=None,
         eval_interval=-1,
         warmup=None,
+        reg_rate=0.01,
     ):
         self.model = model
         self.diffusion = diffusion
@@ -75,6 +76,7 @@ class Trainer:
         self.lr_anneal_steps = lr_anneal_steps
         self.gradient_clipping = gradient_clipping
         self.warmup = warmup
+        self.reg_rate = reg_rate
 
         self.step = 0
         self.resume_step = 0
@@ -273,6 +275,11 @@ class Trainer:
                 )
 
             loss = (losses["loss"] * weights).mean()
+
+            if hasattr(self.model.module, 'mean_embed') and self.model.module.mean_embed is not None:
+                l2_penalty = self.reg_rate * self.model.module.mean_embed.norm(p=2).sum()
+                loss = loss + l2_penalty
+
             log_loss_dict(
                 self.diffusion, t, {k: v * weights for k, v in losses.items()}
             )

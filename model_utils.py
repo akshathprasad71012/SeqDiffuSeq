@@ -34,6 +34,10 @@ def create_model_and_diffusion(
     pad_tok_id,
     loss_update_granu,
     schedule_update_stride,
+    learned_mean_embed=False,
+    denoise=False,
+    denoise_rate=0.5,
+    reg_rate=0.01,
     **kwargs,
 ):
     model = create_model(
@@ -53,6 +57,7 @@ def create_model_and_diffusion(
         freeze_embeddings=freeze_embeddings,
         use_pretrained_embeddings=use_pretrained_embeddings,
         load_ckpt=load_ckpt,
+        learned_mean_embed=learned_mean_embed,
     )
     diffusion = create_gaussian_diffusion(
         steps=diffusion_steps,
@@ -71,6 +76,9 @@ def create_model_and_diffusion(
         pad_tok_id=pad_tok_id,
         loss_update_granu=loss_update_granu,
         schedule_update_stride=schedule_update_stride,
+        learned_mean_embed=learned_mean_embed,
+        denoise=denoise,
+        denoise_rate=denoise_rate,
     )
     return model, diffusion
 
@@ -95,6 +103,7 @@ def create_model(
     encoder_layers = 6,
     decoder_layers = 9,
     model_type = 'encoder_decoder',
+    learned_mean_embed=False,
 ):
     return TransformerNetModel_encoder_decoder(
             in_channels=in_channel,
@@ -112,6 +121,7 @@ def create_model(
             encoder_layers = encoder_layers,
             decoder_layers = decoder_layers,
             load_ckpt=load_ckpt,
+            learned_mean_embed=learned_mean_embed,
         )
 
 
@@ -134,6 +144,9 @@ def create_gaussian_diffusion(
     pad_tok_id=None,
     loss_update_granu=None,
     schedule_update_stride=0,
+    learned_mean_embed=False,
+    denoise=False,
+    denoise_rate=0.5,
 ):
 
     betas = gd.get_named_beta_schedule(noise_schedule, steps)
@@ -178,4 +191,7 @@ def create_gaussian_diffusion(
         pad_tok_id=pad_tok_id,
         loss_update_granu=loss_update_granu,
         schedule_update_stride=schedule_update_stride,
+        learned_mean_embed=learned_mean_embed,
+        denoise=denoise,
+        denoise_rate=denoise_rate,
     )

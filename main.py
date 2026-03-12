@@ -92,6 +92,7 @@ def main():
         eval_data=val_dataloader,
         eval_interval=args.eval_interval,
         warmup=args.warmup,
+        reg_rate=args.reg_rate,
     ).run_loop()
 
 

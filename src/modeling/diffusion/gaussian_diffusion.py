@@ -186,6 +186,9 @@ class GaussianDiffusion:
         pad_tok_id=None,
         loss_update_granu=None,
         schedule_update_stride=0,
+        learned_mean_embed=False,
+        denoise=False,
+        denoise_rate=0.5,
     ):
         self.model_mean_type = model_mean_type
         self.model_var_type = model_var_type
@@ -197,6 +200,9 @@ class GaussianDiffusion:
 
         self.token_max_length = token_max_length
         self.save_dir = save_dir
+        self.learned_mean_embed = learned_mean_embed
+        self.denoise = denoise
+        self.denoise_rate = denoise_rate
 
         print("$"*10, self.save_dir)
 
@@ -384,7 +390,7 @@ class GaussianDiffusion:
 
         if noise is None:
             noise = th.randn_like(x_start)
-        x_t = self.q_sample(x_start, t, noise=noise)  # reparametrization trick.
+        x_t = self.q_sample(x_start, t, noise=noise, model=model)  # reparametrization trick.
 
         get_logits = model.model.module.get_logits
 
@@ -446,7 +452,7 @@ class GaussianDiffusion:
         assert noise.shape == x_start_mean.shape
         return x_start_mean + std * noise
 
-    def q_sample(self, x_start, t, noise=None):
+    def q_sample(self, x_start, t, noise=None, model=None):
         """
         Diffuse the data for a given number of diffusion steps.
 
@@ -460,6 +466,32 @@ class GaussianDiffusion:
         if noise is None:
             noise = th.randn_like(x_start)
         assert noise.shape == x_start.shape
+
+        if self.learned_mean_embed and model is not None:
+            # model is typically a _WrappedModel_encoder_decoder
+            if hasattr(model, 'model'):
+                real_model = model.model
+            else:
+                real_model = model
+            
+            if hasattr(real_model, 'module'):
+                mean_embed = real_model.module.mean_embed
+            else:
+                mean_embed = real_model.mean_embed
+            
+            # x_t = sqrt_alpha_bar * (x_start - mean_embed) + sqrt_one_minus_alpha_bar * noise + mean_embed
+            x_t = (
+                _extract_into_tensor(self.sqrt_alphas_cumprod, t, x_start.shape) * (x_start - mean_embed)
+                + _extract_into_tensor(self.sqrt_one_minus_alphas_cumprod, t, x_start.shape) * noise
+                + mean_embed
+            )
+            
+            if self.denoise:
+                mask_rate = _extract_into_tensor(self.sqrt_one_minus_alphas_cumprod, t, x_start.shape) * self.denoise_rate
+                random_mask = th.bernoulli(mask_rate).bool()
+                x_t = th.where(random_mask, mean_embed, x_t)
+            return x_t
+
         return (
             _extract_into_tensor(self.sqrt_alphas_cumprod, t, x_start.shape) * x_start
             + _extract_into_tensor(self.sqrt_one_minus_alphas_cumprod, t, x_start.shape) * noise
@@ -683,6 +715,22 @@ class GaussianDiffusion:
             (t != 0).float().view(-1, *([1] * (len(x.shape) - 1)))
         )  # no noise when t == 0
         sample = out["mean"] + nonzero_mask * th.exp(0.5 * out["log_variance"]) * noise
+
+        if self.denoise and self.learned_mean_embed:
+            if hasattr(model, 'model'):
+                real_model = model.model
+            else:
+                real_model = model
+            
+            if hasattr(real_model, 'module'):
+                mean_embed = real_model.module.mean_embed
+            else:
+                mean_embed = real_model.mean_embed
+            
+            mask_rate = _extract_into_tensor(self.sqrt_one_minus_alphas_cumprod, t, sample.shape) * self.denoise_rate
+            random_mask = th.bernoulli(mask_rate).bool()
+            sample = th.where(random_mask, mean_embed, sample)
+
         return {
             "sample": sample,
             "pred_xstart": out["pred_xstart"],
@@ -720,6 +768,17 @@ class GaussianDiffusion:
             img = noise
         else:
             img = th.randn(*shape, device=device)
+            if self.learned_mean_embed:
+                if hasattr(model, 'model'):
+                    real_model = model.model
+                else:
+                    real_model = model
+                
+                if hasattr(real_model, 'module'):
+                    mean_embed = real_model.module.mean_embed
+                else:
+                    mean_embed = real_model.mean_embed
+                img = img + mean_embed
         indices = list(range(self.num_timesteps))[::-1]
 
         if progress:
@@ -792,6 +851,17 @@ class GaussianDiffusion:
             img = noise
         else:
             img = th.randn(*shape, device=device)
+            if self.learned_mean_embed:
+                if hasattr(model, 'model'):
+                    real_model = model.model
+                else:
+                    real_model = model
+                
+                if hasattr(real_model, 'module'):
+                    mean_embed = real_model.module.mean_embed
+                else:
+                    mean_embed = real_model.mean_embed
+                img = img + mean_embed
         indices = list(range(self.num_timesteps))[::-1]
 
         if progress:
@@ -831,7 +901,7 @@ class GaussianDiffusion:
                 
                 yield out
                 if np.random.uniform() > 1 - generate_by_mix_prob and t[0] > (1-generate_by_mix_part) * self.num_timesteps:
-                    img = self.q_sample(out['pred_xstart'], t-1)
+                    img = self.q_sample(out['pred_xstart'], t-1, model=model)
                 else:
                     img = out["sample"]
             
@@ -864,6 +934,17 @@ class GaussianDiffusion:
             img = noise
         else:
             img = th.randn(*shape, device=device)
+            if self.learned_mean_embed:
+                if hasattr(model, 'model'):
+                    real_model = model.model
+                else:
+                    real_model = model
+                
+                if hasattr(real_model, 'module'):
+                    mean_embed = real_model.module.mean_embed
+                else:
+                    mean_embed = real_model.mean_embed
+                img = img + mean_embed
         indices = list(range(self.num_timesteps))[::-1]
 
         if progress:
@@ -898,7 +979,7 @@ class GaussianDiffusion:
                 )
                 yield out
                 if i > 0:
-                    img = self.q_sample(out['pred_xstart'], t-1)
+                    img = self.q_sample(out['pred_xstart'], t-1, model=model)
                 else:
                     img = out["sample"]
             
@@ -1209,6 +1290,21 @@ class GaussianDiffusion:
         )  # no noise when t == 0
         
         sample = mean_pred + nonzero_mask * sigma * th.randn_like(x)
+
+        if self.denoise and self.learned_mean_embed:
+            if hasattr(model, 'model'):
+                real_model = model.model
+            else:
+                real_model = model
+            
+            if hasattr(real_model, 'module'):
+                mean_embed = real_model.module.mean_embed
+            else:
+                mean_embed = real_model.mean_embed
+            
+            mask_rate = _extract_into_tensor(self.sqrt_one_minus_alphas_cumprod, t, sample.shape) * self.denoise_rate
+            random_mask = th.bernoulli(mask_rate).bool()
+            sample = th.where(random_mask, mean_embed, sample)
         
         return {
             "sample": sample, 
@@ -1294,6 +1390,17 @@ class GaussianDiffusion:
             img = noise
         else:
             img = th.randn(*shape, device=device)
+            if self.learned_mean_embed:
+                if hasattr(model, 'model'):
+                    real_model = model.model
+                else:
+                    real_model = model
+                
+                if hasattr(real_model, 'module'):
+                    mean_embed = real_model.module.mean_embed
+                else:
+                    mean_embed = real_model.mean_embed
+                img = img + mean_embed
         indices = list(range(self.num_timesteps))[::-1]
 
         if progress:

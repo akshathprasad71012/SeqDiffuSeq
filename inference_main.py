@@ -182,7 +182,15 @@ def main():
 
             # model_kwargs = {}
             def model_runner(x, t, **model_kwargs):
-                img = x
+                if getattr(args, 'learned_mean_embed', False):
+                    if hasattr(model, 'module'):
+                        mean_embed = model.module.mean_embed
+                    else:
+                        mean_embed = model.mean_embed
+                    img = x + mean_embed
+                else:
+                    img = x
+                
                 if "encoder_outputs" not in model_kwargs:
                     if 'self_conditions' not in model_kwargs:
                         model_kwargs['self_conditions'] = th.zeros_like(img)
@@ -190,12 +198,13 @@ def main():
                         model_kwargs["encoder_outputs"] = (model.forward_encoder(decoder_inputs_embeds = img, 
                                                                                 timesteps = t, 
                                                                                 **model_kwargs), )
-                    model_kwargs.pop('input_ids')
+                    if 'input_ids' in model_kwargs:
+                        model_kwargs.pop('input_ids')
                     if 'self_conditions' in model_kwargs:
                         model_kwargs.pop('self_conditions')
                 if 'self_conditions' not in model_kwargs:
                     model_kwargs['self_conditions'] = th.zeros_like(img)
-                model_output = model(decoder_inputs_embeds=x, timesteps=t,output_attentions=args.save_attentions, **model_kwargs)
+                model_output = model(decoder_inputs_embeds=img, timesteps=t,output_attentions=args.save_attentions, **model_kwargs)
                 if isinstance(model_output, tuple):
                     model_output, attentions = model_output
                 else:
@@ -203,6 +212,9 @@ def main():
 
                 all_attentions.append(attentions)
                 model_kwargs["self_conditions"] = model_output
+                
+                if getattr(args, 'learned_mean_embed', False):
+                    return model_output - mean_embed
                 return model_output
 
             model_fn = model_wrapper(
@@ -215,6 +227,11 @@ def main():
 
             dpm_solver = DPM_Solver(model_fn, noise_schedule, algorithm_type="dpmsolver++")
             x_noised = th.randn(*sample_shape, device="cuda")
+            if getattr(args, 'learned_mean_embed', False):
+                # We work in shifted space y_t = x_t - mean_embed
+                # Initial x_T = epsilon + mean_embed, so initial y_T = epsilon
+                pass 
+            
             sample_out = dpm_solver.sample(
                 x_noised,
                 steps=inference_steps,
@@ -228,6 +245,11 @@ def main():
             else:
                 sample = sample_out
                 xts = []
+
+            if getattr(args, 'learned_mean_embed', False):
+                sample = sample + mean_embed
+                if xts:
+                    xts = [xt + mean_embed for xt in xts]
 
             
 

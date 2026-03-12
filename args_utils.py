@@ -104,6 +104,10 @@ def model_and_diffusion_defaults():
         load_ckpt=None,
         loss_update_granu=None,
         schedule_update_stride=0,
+        learned_mean_embed=False,
+        denoise=False,
+        denoise_rate=0.5,
+        reg_rate=0.01,
     )
 
 

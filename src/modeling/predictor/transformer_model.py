@@ -45,6 +45,7 @@ class TransformerNetModel_encoder_decoder(nn.Module):
         encoder_layers = 6,
         decoder_layers = 6,
         load_ckpt=None,
+        learned_mean_embed=False,
     ):
         super().__init__()
 
@@ -67,6 +68,13 @@ class TransformerNetModel_encoder_decoder(nn.Module):
         self.config = config
         self.config_name = config_name
         self.load_ckpt = load_ckpt
+        self.learned_mean_embed = learned_mean_embed
+
+        if self.learned_mean_embed:
+            self.mean_embed = nn.Parameter(torch.randn(in_channels))
+            nn.init.normal_(self.mean_embed, mean=0, std=in_channels ** -0.5)
+        else:
+            self.mean_embed = None
 
         if not self.init_pretrained:
             self.config.encoder_layers = encoder_layers
